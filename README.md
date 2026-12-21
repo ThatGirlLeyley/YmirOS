@@ -38,7 +38,7 @@ Touch input, audio, and other Thor features are not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | Not modeled in QEMU. Use the keyboard for keys. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It runs QEMU with `-version`; it does not start AuroraOS yet. Not tested on a Thor here. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It passes the firmware URI and `aurora-sd.img` to QEMU and shows QEMU's text output. QEMU runs with `-display none`, so no picture yet. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -132,8 +132,15 @@ Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
 
 The `android/` folder holds a minimal Android project. It shows one status
 screen, accepts a firmware request from Cocoon, and runs the bundled QEMU
-binary with `-version` from `QemuLauncher`. It does not start AuroraOS yet and
-was not tested on a Thor here.
+binary with the firmware and `aurora-sd.img` from `QemuLauncher`. QEMU runs
+with `-display none` and its text output shows on the status line, so there
+is no picture on the Thor yet. It was not tested on a Thor here.
+
+Copy the SD image to the app's external files folder, for example:
+
+```sh
+adb push aurora-sd.img /sdcard/Android/data/org.ymiros.thor/files/aurora-sd.img
+```
 
 Cocoon: import `cocoon/ymiros-auroraos.json` as a custom platform, point it at
 the folder with `Aurora.firm`, and choose YmirOS as the player. Cocoon starts
