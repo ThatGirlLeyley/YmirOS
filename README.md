@@ -13,6 +13,16 @@ This repository holds the local YmirOS patches, a run script, SD image helper,
 and proof screenshots. It does not copy the ios3ds or QEMU sources; the setup
 script clones them and applies the patches.
 
+## Goal: the AYN Thor
+
+YmirOS will be an emulator of sorts for the AYN Thor, a dual-screen Android
+handheld. The plan is to run AuroraOS on the Thor like a handheld system, using
+its two screens and its controls.
+
+Today YmirOS only runs in QEMU on a PC. It boots AuroraOS Beta 9 v0.1.8-Pulsar
+on a PC and was tested with Tetris. It does not run on the AYN Thor yet.
+Touch input, audio, and other Thor features are not done.
+
 ## Current status
 
 | Area | Status |
