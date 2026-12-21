@@ -2,22 +2,21 @@ package org.ymiros.thor;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.Drawable;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -29,9 +28,10 @@ import java.util.Set;
  * YmirOS screen for the AYN Thor.
  *
  * Shows the AuroraOS top screen on the main Thor display and the bottom screen
- * on the Thor lower display through a Presentation. QEMU runs headless; the
- * launcher takes frames over QMP and shows them here. Thor gamepad keys, sticks
- * and both touchscreens are mapped to the 3DS buttons, circle pad and stylus.
+ * on the Thor lower display through a Presentation. QEMU runs headless and
+ * writes both screens into a shared framebuffer file; the native renderer in
+ * ScreenRenderer copies frames to the two Android Surfaces. Thor gamepad keys,
+ * sticks and touchscreens map to the 3DS buttons, circle pad and stylus.
  */
 public final class MainActivity extends Activity {
     private static final int MAX_OUTPUT_CHARS = 4000;
@@ -61,27 +61,29 @@ public final class MainActivity extends Activity {
     private TextView launchSource;
     private Button startButton;
     private Button stopButton;
-    private ImageView screenView;
     private LinearLayout statusPanel;
+    private LinearLayout screenContainer;
+    private FrameLayout bottomFrame;
+    private AspectSurfaceView topSurface;
+    private AspectSurfaceView bottomSurface;
 
     private final StringBuilder output = new StringBuilder();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Object frameLock = new Object();
-    private int[] pendingFrame;
-    private boolean framePosted;
+    private Choreographer choreographer;
+    private boolean frameLoop;
 
-    private Bitmap fullBitmap;
-    private Bitmap topBitmap;
-    private Bitmap bottomBitmap;
-    private final int[] bottomScratch = new int[QemuLauncher.BOTTOM_WIDTH * QemuLauncher.BOTTOM_HEIGHT];
+    private ScreenRenderer topRenderer;
+    private ScreenRenderer bottomRenderer;
+    private StylusTouch topTouch;
+    private StylusTouch bottomTouch;
 
     private DisplayManager displayManager;
     private BottomScreenPresentation presentation;
     private Display presentationDisplay;
 
     private volatile boolean running;
-    private boolean stylusDown;
+    private boolean screenVisible;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -93,15 +95,30 @@ public final class MainActivity extends Activity {
         launchSource = findViewById(R.id.launch_source);
         startButton = findViewById(R.id.start_button);
         stopButton = findViewById(R.id.stop_button);
-        screenView = findViewById(R.id.screen_view);
         statusPanel = findViewById(R.id.status_panel);
+        screenContainer = findViewById(R.id.screen_container);
+        bottomFrame = findViewById(R.id.bottom_frame);
+        topSurface = findViewById(R.id.top_surface);
+        bottomSurface = findViewById(R.id.bottom_surface);
+        topSurface.setAspect(QemuLauncher.DISPLAY_WIDTH, QemuLauncher.TOP_HEIGHT);
+        bottomSurface.setAspect(QemuLauncher.BOTTOM_WIDTH, QemuLauncher.BOTTOM_HEIGHT);
 
+        String fbPath = QemuLauncher.framebufferPath(this);
+        topRenderer = new ScreenRenderer(fbPath, 0);
+        bottomRenderer = new ScreenRenderer(fbPath, 1);
+        topTouch = new StylusTouch();
+        bottomTouch = new StylusTouch();
+        topSurface.setOnTouchListener(topTouch);
+        bottomSurface.setOnTouchListener(bottomTouch);
+        attachSurface(topSurface, topRenderer, topTouch);
+        attachSurface(bottomSurface, bottomRenderer, bottomTouch);
+
+        choreographer = Choreographer.getInstance();
         boolean bundled = QemuLauncher.isBundled(this);
         status.setText(bundled ? R.string.qemu_ready : R.string.qemu_missing);
         startButton.setEnabled(bundled);
         startButton.setOnClickListener(view -> startQemu());
         stopButton.setOnClickListener(view -> QemuLauncher.stop());
-        screenView.setOnTouchListener(this::handleScreenTouch);
 
         displayManager = getSystemService(DisplayManager.class);
         if (displayManager != null) {
@@ -115,12 +132,15 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (running) {
+            startFrameLoop();
             updatePresentation();
         }
     }
 
     @Override
     protected void onStop() {
+        stopFrameLoop();
+        releaseAllInputs();
         dismissPresentation();
         super.onStop();
     }
@@ -134,11 +154,14 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopFrameLoop();
         if (displayManager != null) {
             displayManager.unregisterDisplayListener(displayListener);
         }
         dismissPresentation();
         QemuLauncher.stop();
+        topRenderer.reset();
+        bottomRenderer.reset();
         super.onDestroy();
     }
 
@@ -191,34 +214,31 @@ public final class MainActivity extends Activity {
         }
         output.setLength(0);
         running = true;
+        screenVisible = false;
+        topRenderer.reset();
+        bottomRenderer.reset();
         startButton.setEnabled(false);
         stopButton.setVisibility(View.VISIBLE);
-        screenView.setVisibility(View.GONE);
+        screenContainer.setVisibility(View.GONE);
         statusPanel.setVisibility(View.VISIBLE);
         status.setText(R.string.starting_qemu);
+        startFrameLoop();
         final Uri uri = firmwareUri();
         new Thread(() -> {
-            final String result = QemuLauncher.launch(this, uri, new QemuLauncher.Listener() {
-                @Override
-                public void onOutput(String text) {
-                    runOnUiThread(() -> appendOutput(text));
-                }
-
-                @Override
-                public void onFrame(int[] pixels, int width, int height) {
-                    offerFrame(pixels);
-                }
-            });
+            final String result = QemuLauncher.launch(this, uri,
+                    text -> runOnUiThread(() -> appendOutput(text)));
             runOnUiThread(() -> onQemuStopped(result));
         }, "qemu-launch").start();
     }
 
     private void onQemuStopped(String result) {
         running = false;
-        stylusDown = false;
+        screenVisible = false;
+        stopFrameLoop();
+        releaseAllInputs();
         dismissPresentation();
         stopButton.setVisibility(View.GONE);
-        screenView.setVisibility(View.GONE);
+        screenContainer.setVisibility(View.GONE);
         statusPanel.setVisibility(View.VISIBLE);
         startButton.setText(R.string.start_auroraos);
         startButton.setEnabled(QemuLauncher.isBundled(this));
@@ -237,76 +257,61 @@ public final class MainActivity extends Activity {
 
     // --- Frames and screens -------------------------------------------------
 
-    private void offerFrame(int[] pixels) {
-        synchronized (frameLock) {
-            pendingFrame = pixels;
-            if (framePosted) {
+    private void attachSurface(AspectSurfaceView view, ScreenRenderer renderer, StylusTouch touch) {
+        view.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {
+                renderer.attach(holder.getSurface());
+            }
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                renderer.attach(holder.getSurface());
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                renderer.detach(holder.getSurface());
+                touch.release();
+            }
+        });
+    }
+
+    private void startFrameLoop() {
+        if (frameLoop) {
+            return;
+        }
+        frameLoop = true;
+        choreographer.postFrameCallback(frameCallback);
+    }
+
+    private void stopFrameLoop() {
+        frameLoop = false;
+        choreographer.removeFrameCallback(frameCallback);
+    }
+
+    private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!running) {
                 return;
             }
-            framePosted = true;
+            boolean valid = topRenderer.draw();
+            if (bottomRenderer.draw()) {
+                valid = true;
+            }
+            if (valid && !screenVisible) {
+                screenVisible = true;
+                statusPanel.setVisibility(View.GONE);
+                screenContainer.setVisibility(View.VISIBLE);
+                stopButton.setVisibility(View.VISIBLE);
+                updatePresentation();
+            }
+            if (frameLoop) {
+                choreographer.postFrameCallback(this);
+            }
         }
-        mainHandler.post(this::renderFrame);
-    }
-
-    private void renderFrame() {
-        int[] pixels;
-        synchronized (frameLock) {
-            pixels = pendingFrame;
-            pendingFrame = null;
-            framePosted = false;
-        }
-        if (pixels == null || !running) {
-            return;
-        }
-        if (fullBitmap == null) {
-            fullBitmap = Bitmap.createBitmap(QemuLauncher.DISPLAY_WIDTH,
-                    QemuLauncher.DISPLAY_HEIGHT, Bitmap.Config.ARGB_8888);
-            topBitmap = Bitmap.createBitmap(QemuLauncher.DISPLAY_WIDTH,
-                    QemuLauncher.TOP_HEIGHT, Bitmap.Config.ARGB_8888);
-            bottomBitmap = Bitmap.createBitmap(QemuLauncher.BOTTOM_WIDTH,
-                    QemuLauncher.BOTTOM_HEIGHT, Bitmap.Config.ARGB_8888);
-        }
-        fullBitmap.setPixels(pixels, 0, QemuLauncher.DISPLAY_WIDTH,
-                0, 0, QemuLauncher.DISPLAY_WIDTH, QemuLauncher.DISPLAY_HEIGHT);
-        topBitmap.setPixels(pixels, 0, QemuLauncher.DISPLAY_WIDTH,
-                0, 0, QemuLauncher.DISPLAY_WIDTH, QemuLauncher.TOP_HEIGHT);
-        for (int y = 0; y < QemuLauncher.BOTTOM_HEIGHT; y++) {
-            System.arraycopy(pixels,
-                    (QemuLauncher.TOP_HEIGHT + y) * QemuLauncher.DISPLAY_WIDTH + QemuLauncher.BOTTOM_X,
-                    bottomScratch, y * QemuLauncher.BOTTOM_WIDTH, QemuLauncher.BOTTOM_WIDTH);
-        }
-        bottomBitmap.setPixels(bottomScratch, 0, QemuLauncher.BOTTOM_WIDTH,
-                0, 0, QemuLauncher.BOTTOM_WIDTH, QemuLauncher.BOTTOM_HEIGHT);
-
-        boolean firstFrame = statusPanel.getVisibility() == View.VISIBLE;
-        if (firstFrame) {
-            statusPanel.setVisibility(View.GONE);
-            screenView.setVisibility(View.VISIBLE);
-            stopButton.setVisibility(View.VISIBLE);
-        }
-        if (firstFrame || presentation == null || !presentation.isShowing()) {
-            updatePresentation();
-        }
-        if (presentation != null) {
-            showBitmap(screenView, topBitmap);
-            presentation.setFrame(bottomBitmap);
-        } else {
-            showBitmap(screenView, fullBitmap);
-        }
-    }
-
-    static void showBitmap(ImageView view, Bitmap bitmap) {
-        if (view == null || bitmap == null) {
-            return;
-        }
-        Drawable drawable = view.getDrawable();
-        if (drawable instanceof BitmapDrawable
-                && ((BitmapDrawable) drawable).getBitmap() == bitmap) {
-            view.invalidate();
-        } else {
-            view.setImageBitmap(bitmap);
-        }
-    }
+    };
 
     private int activityDisplayId() {
         Display display = getWindowManager().getDefaultDisplay();
@@ -335,38 +340,32 @@ public final class MainActivity extends Activity {
     }
 
     private void updatePresentation() {
-        if (!running || isFinishing() || isDestroyed()) {
+        if (!running || !screenVisible || isFinishing() || isDestroyed()) {
             dismissPresentation();
             return;
         }
         Display target = findBottomDisplay();
         if (target == null) {
             dismissPresentation();
-            if (screenView != null && fullBitmap != null) {
-                showBitmap(screenView, fullBitmap);
-            }
+            bottomFrame.setVisibility(View.VISIBLE);
             return;
         }
+        bottomFrame.setVisibility(View.GONE);
         if (presentation != null && presentation.isShowing()
                 && presentationDisplay != null
                 && presentationDisplay.getDisplayId() == target.getDisplayId()) {
             return;
         }
         dismissPresentation();
-        BottomScreenPresentation next = new BottomScreenPresentation(this, target);
+        BottomScreenPresentation next = new BottomScreenPresentation(this, target, bottomRenderer);
         try {
             next.show();
         } catch (RuntimeException error) {
+            bottomFrame.setVisibility(View.VISIBLE);
             return;
         }
         presentation = next;
         presentationDisplay = target;
-        if (bottomBitmap != null) {
-            presentation.setFrame(bottomBitmap);
-        }
-        if (topBitmap != null) {
-            showBitmap(screenView, topBitmap);
-        }
     }
 
     private void dismissPresentation() {
@@ -378,77 +377,6 @@ public final class MainActivity extends Activity {
             presentation = null;
             presentationDisplay = null;
         }
-    }
-
-    // --- Touchscreen (stylus) ----------------------------------------------
-
-    private boolean handleScreenTouch(View view, MotionEvent event) {
-        ImageView image = (ImageView) view;
-        int contentWidth = QemuLauncher.DISPLAY_WIDTH;
-        int contentHeight = presentation != null
-                ? QemuLauncher.TOP_HEIGHT : QemuLauncher.DISPLAY_HEIGHT;
-        float[] logical = viewToLogical(image, event.getX(), event.getY(),
-                contentWidth, contentHeight);
-        if (logical == null) {
-            return true;
-        }
-        int lx = clamp(Math.round(logical[0]), 0, contentWidth - 1);
-        int ly = clamp(Math.round(logical[1]), 0, contentHeight - 1);
-        int bx;
-        int by;
-        if (presentation != null) {
-            // Top screen touch maps to the same relative point on the bottom screen.
-            bx = lx * QemuLauncher.BOTTOM_WIDTH / QemuLauncher.DISPLAY_WIDTH;
-            by = ly;
-        } else if (ly < QemuLauncher.TOP_HEIGHT) {
-            bx = lx * QemuLauncher.BOTTOM_WIDTH / QemuLauncher.DISPLAY_WIDTH;
-            by = ly;
-        } else {
-            bx = lx - QemuLauncher.BOTTOM_X;
-            by = ly - QemuLauncher.TOP_HEIGHT;
-        }
-        bx = clamp(bx, 0, QemuLauncher.BOTTOM_WIDTH - 1);
-        by = clamp(by, 0, QemuLauncher.BOTTOM_HEIGHT - 1);
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                stylusDown = true;
-                QemuLauncher.stylusDown(bx, by);
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (stylusDown) {
-                    QemuLauncher.stylusMove(bx, by);
-                }
-                break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (stylusDown) {
-                    QemuLauncher.stylusUp();
-                    stylusDown = false;
-                }
-                break;
-            default:
-                break;
-        }
-        return true;
-    }
-
-    /**
-     * Maps a view touch point to logical content pixels for a FIT_CENTER image.
-     */
-    static float[] viewToLogical(ImageView view, float x, float y,
-                                 int contentWidth, int contentHeight) {
-        int viewWidth = view.getWidth();
-        int viewHeight = view.getHeight();
-        if (viewWidth <= 0 || viewHeight <= 0) {
-            return null;
-        }
-        float scale = Math.min((float) viewWidth / contentWidth,
-                (float) viewHeight / contentHeight);
-        float shownWidth = contentWidth * scale;
-        float shownHeight = contentHeight * scale;
-        float left = (viewWidth - shownWidth) / 2f;
-        float top = (viewHeight - shownHeight) / 2f;
-        return new float[]{(x - left) / scale, (y - top) / scale};
     }
 
     // --- Physical controls --------------------------------------------------
@@ -620,9 +548,11 @@ public final class MainActivity extends Activity {
             setStickDirection(cpad, CPAD_QCODES, i, false);
             setStickDirection(cstick, CSTICK_QCODES, i, false);
         }
-        if (stylusDown) {
-            QemuLauncher.stylusUp();
-            stylusDown = false;
+        if (topTouch != null) {
+            topTouch.release();
+        }
+        if (bottomTouch != null) {
+            bottomTouch.release();
         }
     }
 
@@ -692,9 +622,5 @@ public final class MainActivity extends Activity {
             default:
                 return null;
         }
-    }
-
-    private static int clamp(int value, int min, int max) {
-        return value < min ? min : (value > max ? max : value);
     }
 }
