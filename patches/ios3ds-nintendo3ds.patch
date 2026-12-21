@@ -1,8 +1,19 @@
 diff --git a/emu/qemu/hw/arm/nintendo3ds.c b/emu/qemu/hw/arm/nintendo3ds.c
-index ec6162a..762e25f 100644
+index ec6162a..a643988 100644
 --- a/emu/qemu/hw/arm/nintendo3ds.c
 +++ b/emu/qemu/hw/arm/nintendo3ds.c
-@@ -264,6 +264,12 @@ static void tmio_load_read_block(CtrTmioState *s)
+@@ -70,6 +70,10 @@
+ #include "ctr_csnd.h"
+ #include "ctr_cam.h"
+ #include "ctr_wifi.h"
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
+ 
+ /* ------------------------------------------------------------------------ */
+ /* Memory map                                                               */
+@@ -264,6 +268,12 @@ static void tmio_load_read_block(CtrTmioState *s)
      s->pos = 0;
      s->rx_ready = true;
      s->stat1 |= STAT1_RXRDY;
@@ -15,7 +26,39 @@ index ec6162a..762e25f 100644
  }
  
  static void tmio_do_command(CtrTmioState *s, uint16_t cmdreg)
-@@ -2287,6 +2293,9 @@ static void ctr_vblank(void *opaque)
+@@ -547,6 +557,13 @@ typedef struct {
+ } CtrPdc;
+ 
+ #define PDC_V_COUNT (0x54 / 4)
++/* YmirOS Android shared framebuffer (env YMIR_FB_PATH). Layout: a 64-byte
++ * header of 32-bit words (magic, version, top w/h, bottom w/h, frame seq),
++ * then 400x240 and 320x240 RGBA8888 pixels in memory order R,G,B,A. */
++#define YMIR_FB_MAGIC        0x42464d59u   /* "YMFB" */
++#define YMIR_FB_VERSION      1u
++#define YMIR_FB_HEADER_SIZE  64
++
+ #define PDC_FB_A0   (0x68 / 4)
+ #define PDC_FB_A1   (0x6C / 4)
+ #define PDC_FB_B0   (0x94 / 4)       /* right eye (3dbrew GPU/External Registers) */
+@@ -672,6 +689,8 @@ typedef struct {
+     uint16_t sdmmcctl;
+     uint16_t spi_cnt;            /* CFG11_SPI_CNT: bit n = bus n+1 on the NSPI interface */
+     QemuConsole *con;
++    uint8_t *fb_mem;             /* shared framebuffer for the Android app */
++    size_t fb_size;
+ 
+     /* ARM9 interrupt controller + timers */
+     uint32_t irq9_ie, irq9_if, irq9_level;
+@@ -2276,6 +2295,8 @@ static void pdc_write(void *opaque, hwaddr addr, uint64_t v, unsigned size)
+ 
+ /* 60 Hz VBlank: latch the status bit and the framebuffer select of every
+  * enabled PDC; GIC 42/43 follow the unmasked status bits */
++static void ctr_gfx_update(void *opaque);
++
+ static void ctr_vblank(void *opaque)
+ {
+     CtrMachine *s = opaque;
+@@ -2287,8 +2308,14 @@ static void ctr_vblank(void *opaque)
              p->irq_stat |= PDC_IRQ_V;
              p->cur_fb = p->regs[PDC_SELECT] & 1;
              pdc_update_irq(s, n);
@@ -24,4 +67,106 @@ index ec6162a..762e25f 100644
 +            qemu_set_irq(s->pdc_irq[n], 0);
          }
      }
++    if (s->fb_mem) {
++        ctr_gfx_update(s);       /* publish a fresh frame for the Android app */
++    }
      timer_mod(s->vblank, s->vblank_stamp + NANOSECONDS_PER_SECOND / 60);
+ }
+ 
+@@ -2436,6 +2463,80 @@ static int ctr_draw_stereo_top(CtrMachine *s, uint32_t *dst, int dst_stride_px)
+     return 1;
+ }
+ 
++/* --- YmirOS Android shared framebuffer ---------------------------------- */
++
++static uint8_t *ctr_fb_pixel(uint8_t *dst, uint32_t word)
++{
++    dst[0] = (word >> 16) & 0xff;
++    dst[1] = (word >> 8) & 0xff;
++    dst[2] = word & 0xff;
++    dst[3] = 0xff;
++    return dst + 4;
++}
++
++static void ctr_fb_publish(CtrMachine *s, const uint32_t *d, int stride_px)
++{
++    if (!s->fb_mem) {
++        return;
++    }
++    uint8_t *dst = s->fb_mem + YMIR_FB_HEADER_SIZE;
++    for (int y = 0; y < CTR_SCR_H; y++) {
++        const uint32_t *row = d + (size_t)y * stride_px;
++        for (int x = 0; x < CTR_TOP_W; x++) {
++            dst = ctr_fb_pixel(dst, row[x]);
++        }
++    }
++    for (int y = 0; y < CTR_SCR_H; y++) {
++        const uint32_t *row = d + (size_t)(CTR_SCR_H + y) * stride_px
++                                + (CTR_TOP_W - CTR_BOT_W) / 2;
++        for (int x = 0; x < CTR_BOT_W; x++) {
++            dst = ctr_fb_pixel(dst, row[x]);
++        }
++    }
++    uint32_t *hdr = (uint32_t *)s->fb_mem;
++    uint32_t seq = __atomic_load_n(&hdr[6], __ATOMIC_RELAXED);
++    __atomic_store_n(&hdr[6], seq + 1, __ATOMIC_RELEASE);
++}
++
++static void ctr_fb_init(CtrMachine *s)
++{
++    const char *path = getenv("YMIR_FB_PATH");
++
++    if (!path || !*path) {
++        return;
++    }
++    size_t size = YMIR_FB_HEADER_SIZE
++                  + (size_t)CTR_TOP_W * CTR_SCR_H * 4
++                  + (size_t)CTR_BOT_W * CTR_SCR_H * 4;
++    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
++    if (fd < 0) {
++        warn_report("nintendo3ds: cannot open %s for the shared framebuffer", path);
++        return;
++    }
++    if (ftruncate(fd, size) != 0) {
++        warn_report("nintendo3ds: cannot size %s for the shared framebuffer", path);
++        close(fd);
++        return;
++    }
++    void *mem = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    close(fd);
++    if (mem == MAP_FAILED) {
++        warn_report("nintendo3ds: cannot map %s for the shared framebuffer", path);
++        return;
++    }
++    memset(mem, 0, YMIR_FB_HEADER_SIZE);
++    uint32_t *hdr = mem;
++    hdr[0] = YMIR_FB_MAGIC;
++    hdr[1] = YMIR_FB_VERSION;
++    hdr[2] = CTR_TOP_W;
++    hdr[3] = CTR_SCR_H;
++    hdr[4] = CTR_BOT_W;
++    hdr[5] = CTR_SCR_H;
++    __atomic_store_n(&hdr[6], 0, __ATOMIC_RELEASE);
++    s->fb_mem = mem;
++    s->fb_size = size;
++}
++
+ static void ctr_gfx_update(void *opaque)
+ {
+     CtrMachine *s = opaque;
+@@ -2448,6 +2549,7 @@ static void ctr_gfx_update(void *opaque)
+     if (!ctr_draw_stereo_top(s, d, stride_px))
+         ctr_draw_screen(s, 0, d, stride_px, CTR_TOP_W, 0, 0);
+     ctr_draw_screen(s, 1, d, stride_px, CTR_BOT_W, (CTR_TOP_W - CTR_BOT_W) / 2, CTR_SCR_H);
++    ctr_fb_publish(s, d, stride_px);
+     dpy_gfx_update_full(s->con);
+ }
+ 
+@@ -2859,6 +2961,7 @@ static void ctr_init(MachineState *machine)
+     ctr_add_mcu_props(s, OBJECT(machine));
+     ctr_add_n3ds_props(s, OBJECT(machine));
+     ctr_prof_init(s);
++    ctr_fb_init(s);
+ 
+     /* ---- payload ---- */
+     if (!machine->kernel_filename) {
