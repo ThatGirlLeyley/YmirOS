@@ -38,7 +38,7 @@ Touch input, audio, and other Thor features are not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | Not modeled in QEMU. Use the keyboard for keys. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Skeleton only. No QEMU binary yet. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It runs QEMU with `-version`; it does not start AuroraOS yet. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -79,7 +79,7 @@ The patches fix this:
 - `scripts/setup.sh` - clones ios3ds + QEMU, applies the patches, builds.
 - `scripts/make-sd.sh` - builds the FAT32 `aurora-sd.img` image.
 - `screenshots/` - proof images from the QEMU runs (resized to half size).
-- `android/` - minimal Android app skeleton for the AYN Thor.
+- `android/` - minimal Android app for the AYN Thor.
 - `cocoon/ymiros-auroraos.json` - Cocoon custom platform that lists YmirOS as a
   player.
 
@@ -128,21 +128,31 @@ python3 aurora_run.py --out out --time 30 \
 Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
 `--hmp`, `--trace`. Screenshots are saved as `out/screen_<time>s.png`.
 
-## AYN Thor app skeleton
+## AYN Thor app
 
 The `android/` folder holds a minimal Android project. It shows one status
-screen, accepts a firmware request from Cocoon, and has a `QemuLauncher` hook
-for QEMU later. It has no QEMU binary yet. It was not built or tested on a
-Thor here.
+screen, accepts a firmware request from Cocoon, and runs the bundled QEMU
+binary with `-version` from `QemuLauncher`. It does not start AuroraOS yet and
+was not tested on a Thor here.
 
 Cocoon: import `cocoon/ymiros-auroraos.json` as a custom platform, point it at
 the folder with `Aurora.firm`, and choose YmirOS as the player. Cocoon starts
 `org.ymiros.thor/.MainActivity` with the firmware URI. YmirOS also shows in the
 app drawer because it has a normal launcher entry.
 
-Build needs JDK 17 and Android SDK 34. The project includes the Gradle wrapper
-(Gradle 8.7), so you do not need Gradle or Android Studio. Open `android/` in
-Android Studio, or run:
+Build needs JDK 17, Android SDK 34, and the Android NDK r27 or newer for QEMU.
+First build QEMU and copy the binary into the app as a native library:
+
+```sh
+bash scripts/build-android-qemu.sh
+mkdir -p android/app/src/main/jniLibs/arm64-v8a
+cp build/android-qemu/out/qemu-system-arm \
+  android/app/src/main/jniLibs/arm64-v8a/libymir_qemu.so
+```
+
+Then build the APK. The project includes the Gradle wrapper (Gradle 8.7), so
+you do not need Gradle or Android Studio. Open `android/` in Android Studio,
+or run:
 
 ```sh
 cd android
