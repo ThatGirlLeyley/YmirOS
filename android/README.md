@@ -12,13 +12,17 @@ It does not contain QEMU yet. It was not built or tested on a Thor here.
 
 ## Build
 
-Needs JDK 17, Android SDK 34, and Gradle 8.7 or newer. Open `android/` in
+Needs JDK 17 and Android SDK 34. The project includes the Gradle wrapper
+(Gradle 8.7), so you do not need Gradle or Android Studio. Open `android/` in
 Android Studio, or run:
 
 ```sh
 cd android
-gradle assembleDebug
+./gradlew assembleDebug
 ```
+
+On Windows, run `gradlew.bat assembleDebug`. The debug APK is written to
+`app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Cocoon
 

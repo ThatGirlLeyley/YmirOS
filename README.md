@@ -140,13 +140,17 @@ the folder with `Aurora.firm`, and choose YmirOS as the player. Cocoon starts
 `org.ymiros.thor/.MainActivity` with the firmware URI. YmirOS also shows in the
 app drawer because it has a normal launcher entry.
 
-Build needs JDK 17, Android SDK 34, and Gradle 8.7 or newer. Open `android/` in
+Build needs JDK 17 and Android SDK 34. The project includes the Gradle wrapper
+(Gradle 8.7), so you do not need Gradle or Android Studio. Open `android/` in
 Android Studio, or run:
 
 ```sh
 cd android
-gradle assembleDebug
+./gradlew assembleDebug
 ```
+
+On Windows, run `gradlew.bat assembleDebug`. The debug APK is written to
+`app/build/outputs/apk/debug/app-debug.apk`.
 
 ## License
 
