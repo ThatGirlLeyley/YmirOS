@@ -11,7 +11,8 @@ YmirOS is based on:
 
 This repository holds the local YmirOS patches, a run script, SD image helper,
 and proof screenshots. It does not copy the ios3ds or QEMU sources; the setup
-script clones them and applies the patches.
+script clones them and applies the patches. It also has a minimal Android app
+skeleton for the AYN Thor.
 
 ## Goal: the AYN Thor
 
@@ -22,9 +23,9 @@ YmirOS will sit inside Cocoon next to the other emulators. You pick YmirOS in
 Cocoon, and it starts AuroraOS on the two screens with the Thor's controls.
 
 Today YmirOS only runs in QEMU on a PC. It boots AuroraOS Beta 9 v0.1.8-Pulsar
-on a PC and was tested with Tetris. It does not run on the AYN Thor yet, and
-Cocoon does not list it yet. Touch input, audio, and other Thor features are
-not done.
+on a PC and was tested with Tetris. It does not run on the AYN Thor yet. The
+Android app skeleton in `android/` was not built or tested on a Thor here.
+Touch input, audio, and other Thor features are not done.
 
 ## Current status
 
@@ -37,6 +38,7 @@ not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | Not modeled in QEMU. Use the keyboard for keys. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
+| AYN Thor Android app | Skeleton only. No QEMU binary yet. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -77,6 +79,9 @@ The patches fix this:
 - `scripts/setup.sh` - clones ios3ds + QEMU, applies the patches, builds.
 - `scripts/make-sd.sh` - builds the FAT32 `aurora-sd.img` image.
 - `screenshots/` - proof images from the QEMU runs (resized to half size).
+- `android/` - minimal Android app skeleton for the AYN Thor.
+- `cocoon/ymiros-auroraos.json` - Cocoon custom platform that lists YmirOS as a
+  player.
 
 ## Build
 
@@ -122,6 +127,26 @@ python3 aurora_run.py --out out --time 30 \
 
 Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
 `--hmp`, `--trace`. Screenshots are saved as `out/screen_<time>s.png`.
+
+## AYN Thor app skeleton
+
+The `android/` folder holds a minimal Android project. It shows one status
+screen, accepts a firmware request from Cocoon, and has a `QemuLauncher` hook
+for QEMU later. It has no QEMU binary yet. It was not built or tested on a
+Thor here.
+
+Cocoon: import `cocoon/ymiros-auroraos.json` as a custom platform, point it at
+the folder with `Aurora.firm`, and choose YmirOS as the player. Cocoon starts
+`org.ymiros.thor/.MainActivity` with the firmware URI. YmirOS also shows in the
+app drawer because it has a normal launcher entry.
+
+Build needs JDK 17, Android SDK 34, and Gradle 8.7 or newer. Open `android/` in
+Android Studio, or run:
+
+```sh
+cd android
+gradle assembleDebug
+```
 
 ## License
 

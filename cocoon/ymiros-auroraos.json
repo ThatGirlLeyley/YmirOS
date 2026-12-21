@@ -1,0 +1,32 @@
+{
+  "databaseVersion": 14,
+  "revisionNumber": 1,
+  "platform": {
+    "name": "YmirOS (AuroraOS)",
+    "uniqueId": "ymiros.auroraos",
+    "shortname": "auroraos",
+    "description": "Launch AuroraOS firmware with YmirOS",
+    "acceptedFilenameRegex": "(?i)^(?!(?:\\._|\\.).*).*\\.firm$",
+    "scraperSourceList": [],
+    "boxArtAspectRatioId": 0,
+    "useCustomBoxArtAspectRatio": false,
+    "customBoxArtAspectRatio": null,
+    "screenAspectRatioId": 0,
+    "useCustomScreenAspectRatio": false,
+    "customScreenAspectRatio": null,
+    "retroAchievementsConsoleIdList": [],
+    "extra": ""
+  },
+  "playerList": [
+    {
+      "name": "YmirOS",
+      "uniqueId": "auroraos.org.ymiros.thor",
+      "description": "Run AuroraOS with YmirOS, a QEMU-based emulator for the AYN Thor.",
+      "acceptedFilenameRegex": "(?i)^.*\\.firm$",
+      "amStartArguments": "-n org.ymiros.thor/.MainActivity\n-a android.intent.action.VIEW\n-d {file.uri}\n--grant-read-uri-permission\n--activity-clear-task\n--activity-clear-top\n",
+      "killPackageProcesses": false,
+      "killPackageProcessesWarning": true,
+      "extra": ""
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YmirOS</string>
+    <string name="subtitle">AuroraOS emulator for the AYN Thor</string>
+    <string name="qemu_missing">QEMU is not bundled yet.\nThis is the Android app skeleton.</string>
+    <string name="start_auroraos">Start AuroraOS</string>
+    <string name="no_firmware">No firmware request. Open YmirOS from Cocoon or the app drawer.</string>
+    <string name="cocoon_request">Cocoon request:\n%1$s</string>
+</resources>
