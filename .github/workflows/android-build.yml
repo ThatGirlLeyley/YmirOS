@@ -1,26 +1,70 @@
-name: Android build check
+name: Android APK build
 
 on:
-  push:
   workflow_dispatch:
+  push:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  apk-arm64:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libglib2.0-dev libpixman-1-dev bison flex
+          python3 -m pip install --user --upgrade meson
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
+          packages: 'ndk;27.3.13750724 platforms;android-34 build-tools;34.0.0 platform-tools'
+
+      - name: Build QEMU for Android arm64-v8a
+        run: |
+          mkdir -p build
+          set +e
+          bash scripts/build-android-qemu.sh > build/android-qemu-build.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "build failed with exit code $rc"
+            tail -n 40 build/android-qemu-build.log
+            msg=$(tail -n 25 build/android-qemu-build.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Build failure::$msg"
+            exit $rc
+          fi
+          tail -n 30 build/android-qemu-build.log
+
+      - name: Put QEMU in jniLibs
+        run: |
+          file build/android-qemu/out/qemu-system-arm
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp build/android-qemu/out/qemu-system-arm android/app/src/main/jniLibs/arm64-v8a/libymir_qemu.so
+          file android/app/src/main/jniLibs/arm64-v8a/libymir_qemu.so
+          ls -lh build/android-qemu/out/qemu-system-arm android/app/src/main/jniLibs/arm64-v8a/libymir_qemu.so
+
       - name: Build debug APK
+        working-directory: android
         run: ./gradlew assembleDebug --no-daemon --console=plain
+
+      - name: Check APK
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libymir_qemu.so'
+          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libymir_qemu.so'
+          echo "APK has the QEMU binary as lib/arm64-v8a/libymir_qemu.so"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ymiros-thor-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
