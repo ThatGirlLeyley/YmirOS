@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "org.ymiros.thor"
     compileSdk = 34
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "org.ymiros.thor"
@@ -14,6 +15,12 @@ android {
         versionName = "0.1.0"
         ndk {
             abiFilters.add("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
         }
     }
 
