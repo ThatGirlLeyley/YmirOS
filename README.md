@@ -24,8 +24,9 @@ Cocoon, and it starts AuroraOS on the two screens with the Thor's controls.
 
 Today YmirOS runs AuroraOS Beta 9 v0.1.8-Pulsar in QEMU on a PC and was tested
 with Tetris. The Android app in `android/` builds an APK with QEMU and has code
-to show AuroraOS on both Thor screens and map the Thor controls and
-touchscreens. The app was not tested on a Thor here. Audio is not done.
+to show AuroraOS on both Thor screens through a native shared-framebuffer
+renderer and map the Thor controls and touchscreens. The app was not tested on
+a Thor here. Audio is not done.
 
 ## Current status
 
@@ -38,7 +39,7 @@ touchscreens. The app was not tested on a Thor here. Audio is not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | QEMU has a stylus model (ADC touch panel). The Android app maps Thor touches to it. Not tested on a Thor here. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It passes the firmware URI and `aurora-sd.img` to QEMU, takes screen dumps over a QMP monitor, shows the top screen on the main display and the bottom screen on the lower display, and maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so` and the native display renderer as `libymir_display.so`. QEMU publishes both screens to a shared framebuffer on every VBlank; the app copies them to the top screen and to the lower screen through a Presentation at up to 60 fps. The app also maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -60,13 +61,17 @@ The screen stayed on "Almost ready..." without the local patches. The cause:
   before the ARM11 probe finished. The later present command was acknowledged
   but never executed, so VRAM stayed on the loader frame.
 
-The patches fix this:
+The patches fix this and add the Android display path:
 
 - `patches/ios3ds-nintendo3ds.patch`:
   - `tmio_load_read_block`: sets `STAT0_DATAEND` when the last block enters the
     FIFO, so AuroraOS's CMD6 reply does not hang the SD driver.
   - `ctr_vblank`: pulses the PDC interrupt line to the GIC once per frame, so
     the pending bit can be cleared and seen again.
+  - Shared framebuffer: when the `YMIR_FB_PATH` environment variable is set,
+    the machine writes the top 400x240 and bottom 320x240 screens as RGBA8888
+    into that file on every 60 Hz VBlank and bumps a frame counter. The PC
+    scripts do not set this variable, so PC behavior does not change.
 - `patches/qemu-arm_gic.patch`:
   - `gic_set_irq_11mpcore`: a raised input line sets the pending bit even when
     the IRQ is disabled or has no CPU target.
@@ -133,17 +138,21 @@ Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
 The `android/` folder holds an Android project for the AYN Thor. It accepts a
 firmware request from Cocoon and runs the bundled QEMU binary with the
 firmware and `aurora-sd.img` from `QemuLauncher`. QEMU runs with
-`-display none` and a QMP monitor on a local socket. The app takes screen dumps
-over that monitor and shows the top 400x240 screen on the main display and the
-bottom 320x240 screen on the Thor lower display. With no lower display, it
-shows both screens stacked on the main display.
+`-display none`, a QMP monitor on a local socket for input, and a shared
+framebuffer file in the app cache. Every VBlank, QEMU writes the top 400x240
+screen and the bottom 320x240 screen into that file. The app's native display
+library (`libymir_display.so`) maps the file and copies frames into the top
+screen on the main display and into the bottom screen on the Thor lower
+display through a Presentation, at up to 60 frames a second. With no lower
+display, the app shows both screens stacked on the main display.
 
 The Thor gamepad maps to the 3DS buttons, D-pad, ZL/ZR, START, SELECT and the
 circle pad. The left stick moves the circle pad, the right stick moves the
 C-stick, and L3 is HOME. Touches on the bottom screen go to the 3DS stylus.
 Touches on the top screen go to the stylus at the same relative point on the
 bottom screen. The app was not tested on a Thor here. See
-[android/README.md](android/README.md) for the full control table and limits.
+[android/README.md](android/README.md) for the full control table, the shared
+framebuffer format, and limits.
 
 Copy the SD image to the app's external files folder, for example:
 
@@ -156,8 +165,9 @@ the folder with `Aurora.firm`, and choose YmirOS as the player. Cocoon starts
 `org.ymiros.thor/.MainActivity` with the firmware URI. YmirOS also shows in the
 app drawer because it has a normal launcher entry.
 
-Build needs JDK 17, Android SDK 34, and the Android NDK r27 or newer for QEMU.
-First build QEMU and copy the binary into the app as a native library:
+Build needs JDK 17, Android SDK 34, and the Android NDK 27.3.13750724 for QEMU
+and the native display library. First build QEMU and copy the binary into the
+app as a native library:
 
 ```sh
 bash scripts/build-android-qemu.sh
