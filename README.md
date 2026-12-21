@@ -16,12 +16,15 @@ script clones them and applies the patches.
 ## Goal: the AYN Thor
 
 YmirOS will be an emulator of sorts for the AYN Thor, a dual-screen Android
-handheld. The plan is to run AuroraOS on the Thor like a handheld system, using
-its two screens and its controls.
+handheld. On the Thor, the plan is to use Cocoon as the home launcher. Cocoon
+is an Android frontend for handhelds where you pick the emulator for each game.
+YmirOS will sit inside Cocoon next to the other emulators. You pick YmirOS in
+Cocoon, and it starts AuroraOS on the two screens with the Thor's controls.
 
 Today YmirOS only runs in QEMU on a PC. It boots AuroraOS Beta 9 v0.1.8-Pulsar
-on a PC and was tested with Tetris. It does not run on the AYN Thor yet.
-Touch input, audio, and other Thor features are not done.
+on a PC and was tested with Tetris. It does not run on the AYN Thor yet, and
+Cocoon does not list it yet. Touch input, audio, and other Thor features are
+not done.
 
 ## Current status
 
