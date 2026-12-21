@@ -26,9 +26,9 @@ import java.util.List;
  * The Android QEMU build is shipped as jniLibs/arm64-v8a/libymir_qemu.so, so
  * Android extracts it to nativeLibraryDir. The app can then run that file.
  *
- * QEMU runs headless and opens a QMP monitor on a local socket. The app takes
- * screen dumps from that monitor for the two Thor screens and sends key and
- * stylus events back through it.
+ * QEMU runs headless. It writes both screens into a shared framebuffer file
+ * named by YMIR_FB_PATH, and the app reads key and stylus events back through
+ * a QMP monitor on a local socket.
  */
 final class QemuLauncher {
     static final int DISPLAY_WIDTH = 400;
@@ -42,8 +42,7 @@ final class QemuLauncher {
     private static final String FIRMWARE_NAME = "Aurora.firm";
     private static final String SD_IMAGE_NAME = "aurora-sd.img";
     private static final String QMP_SOCKET_NAME = "qmp.sock";
-    private static final String FRAME_NAME = "frame.ppm";
-    private static final long FRAME_INTERVAL_MS = 90;
+    private static final String FRAMEBUFFER_NAME = "fb.bin";
 
     interface Listener {
         void onOutput(String text);
@@ -93,6 +92,11 @@ final class QemuLauncher {
         return new File(dir, SD_IMAGE_NAME).getAbsolutePath();
     }
 
+    /** Shared framebuffer file that QEMU writes on every VBlank. */
+    static String framebufferPath(Activity activity) {
+        return new File(activity.getCacheDir(), FRAMEBUFFER_NAME).getAbsolutePath();
+    }
+
     private static File sdImageFile(Activity activity) {
         File external = activity.getExternalFilesDir(null);
         if (external != null) {
@@ -109,9 +113,9 @@ final class QemuLauncher {
     }
 
     /**
-     * Runs QEMU with the firmware and SD image, sends its output lines to the
-     * listener, and pumps screen frames to it. Call this off the main thread.
-     * Returns a final status text, or null when nothing was started.
+     * Runs QEMU with the firmware and SD image and sends its output lines to
+     * the listener. Call this off the main thread. Returns a final status
+     * text, or null when nothing was started.
      */
     static String launch(Activity activity, Uri firmwareUri, Listener listener) {
         File binary = binaryFile(activity);
@@ -127,9 +131,9 @@ final class QemuLauncher {
                     + sdImagePath(activity);
         }
         File socketFile = new File(activity.getCacheDir(), QMP_SOCKET_NAME);
-        File frameFile = new File(activity.getCacheDir(), FRAME_NAME);
+        File framebufferFile = new File(activity.getCacheDir(), FRAMEBUFFER_NAME);
         deleteFile(socketFile);
-        deleteFile(frameFile);
+        deleteFile(framebufferFile);
 
         Process current = null;
         try {
@@ -155,22 +159,17 @@ final class QemuLauncher {
 
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.redirectErrorStream(true);
+            builder.environment().put("YMIR_FB_PATH", framebufferFile.getAbsolutePath());
             current = builder.start();
             process = current;
-            final Process proc = current;
 
-            QemuMonitor qmp = connectMonitor(proc, listener, socketFile);
+            QemuMonitor qmp = connectMonitor(current, listener, socketFile);
             if (qmp != null) {
                 monitor = qmp;
-                Thread capture = new Thread(
-                        () -> captureFrames(proc, qmp, frameFile, listener),
-                        "qemu-frames");
-                capture.setDaemon(true);
-                capture.start();
             }
 
             try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(current.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (listener != null) {
@@ -178,7 +177,7 @@ final class QemuLauncher {
                     }
                 }
             }
-            int code = proc.waitFor();
+            int code = current.waitFor();
             return "QEMU exited with code " + code + ".";
         } catch (Exception error) {
             if (current != null) {
@@ -196,7 +195,6 @@ final class QemuLauncher {
                 qmp.close();
             }
             deleteFile(socketFile);
-            deleteFile(frameFile);
         }
     }
 
@@ -215,35 +213,9 @@ final class QemuLauncher {
             }
         }
         if (listener != null) {
-            listener.onOutput("Display link failed: QEMU monitor did not open.\n");
+            listener.onOutput("Control link failed: QEMU monitor did not open.\n");
         }
         return null;
-    }
-
-    private static void captureFrames(Process current, QemuMonitor qmp, File frameFile,
-                                      Listener listener) {
-        while (current.isAlive()) {
-            long start = System.currentTimeMillis();
-            try {
-                JSONObject arguments = new JSONObject();
-                arguments.put("filename", frameFile.getAbsolutePath());
-                arguments.put("format", "ppm");
-                qmp.command("screendump", arguments);
-            } catch (Exception error) {
-                break;
-            }
-            int[] pixels = readFilePpm(frameFile);
-            if (pixels != null && listener != null) {
-                listener.onFrame(pixels, DISPLAY_WIDTH, DISPLAY_HEIGHT);
-            }
-            long spent = System.currentTimeMillis() - start;
-            if (spent < FRAME_INTERVAL_MS) {
-                sleepQuietly(FRAME_INTERVAL_MS - spent);
-                if (Thread.currentThread().isInterrupted()) {
-                    break;
-                }
-            }
-        }
     }
 
     private static void sleepQuietly(long millis) {
@@ -260,95 +232,6 @@ final class QemuLauncher {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
         }
-    }
-
-    private static int[] readFilePpm(File file) {
-        byte[] data;
-        try (FileInputStream in = new FileInputStream(file)) {
-            long length = file.length();
-            if (length <= 0 || length > 4 * 1024 * 1024) {
-                return null;
-            }
-            data = new byte[(int) length];
-            int offset = 0;
-            while (offset < data.length) {
-                int count = in.read(data, offset, data.length - offset);
-                if (count < 0) {
-                    break;
-                }
-                offset += count;
-            }
-            if (offset != data.length) {
-                return null;
-            }
-        } catch (IOException error) {
-            return null;
-        }
-        return parsePpm(data);
-    }
-
-    /** Converts a P6 PPM of the 400x480 console to ARGB pixels. */
-    static int[] parsePpm(byte[] data) {
-        if (data == null || data.length < 10 || data[0] != 'P' || data[1] != '6') {
-            return null;
-        }
-        int pos = 2;
-        int len = data.length;
-        int[] values = new int[3];
-        for (int token = 0; token < values.length; token++) {
-            while (pos < len) {
-                int c = data[pos] & 0xff;
-                if (c == '#') {
-                    while (pos < len && data[pos] != '\n') {
-                        pos++;
-                    }
-                } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-                    pos++;
-                } else {
-                    break;
-                }
-            }
-            int value = 0;
-            boolean any = false;
-            while (pos < len) {
-                int c = data[pos] & 0xff;
-                if (c >= '0' && c <= '9') {
-                    value = value * 10 + (c - '0');
-                    pos++;
-                    any = true;
-                } else {
-                    break;
-                }
-            }
-            if (!any) {
-                return null;
-            }
-            values[token] = value;
-        }
-        if (pos >= len) {
-            return null;
-        }
-        pos++;
-        int width = values[0];
-        int height = values[1];
-        int max = values[2];
-        if (width != DISPLAY_WIDTH || height != DISPLAY_HEIGHT || max != 255) {
-            return null;
-        }
-        int count = width * height;
-        if (len - pos < count * 3) {
-            return null;
-        }
-        int[] pixels = new int[count];
-        int src = pos;
-        for (int i = 0; i < count; i++) {
-            int r = data[src] & 0xff;
-            int g = data[src + 1] & 0xff;
-            int b = data[src + 2] & 0xff;
-            pixels[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
-            src += 3;
-        }
-        return pixels;
     }
 
     // --- Input events via QMP input-send-event -----------------------------
