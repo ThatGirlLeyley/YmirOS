@@ -22,10 +22,10 @@ is an Android frontend for handhelds where you pick the emulator for each game.
 YmirOS will sit inside Cocoon next to the other emulators. You pick YmirOS in
 Cocoon, and it starts AuroraOS on the two screens with the Thor's controls.
 
-Today YmirOS only runs in QEMU on a PC. It boots AuroraOS Beta 9 v0.1.8-Pulsar
-on a PC and was tested with Tetris. It does not run on the AYN Thor yet. The
-Android app skeleton in `android/` was not built or tested on a Thor here.
-Touch input, audio, and other Thor features are not done.
+Today YmirOS runs AuroraOS Beta 9 v0.1.8-Pulsar in QEMU on a PC and was tested
+with Tetris. The Android app in `android/` builds an APK with QEMU and has code
+to show AuroraOS on both Thor screens and map the Thor controls and
+touchscreens. The app was not tested on a Thor here. Audio is not done.
 
 ## Current status
 
@@ -36,9 +36,9 @@ Touch input, audio, and other Thor features are not done.
 | Home Menu | Works. Shows app tiles from `SD:/Aurora/Apps`. |
 | Launching an app (tested with `Games/Tetris.BIN`) | Works. |
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
-| Touchscreen | Not modeled in QEMU. Use the keyboard for keys. |
+| Touchscreen | QEMU has a stylus model (ADC touch panel). The Android app maps Thor touches to it. Not tested on a Thor here. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It passes the firmware URI and `aurora-sd.img` to QEMU and shows QEMU's text output. QEMU runs with `-display none`, so no picture yet. Not tested on a Thor here. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so`. It passes the firmware URI and `aurora-sd.img` to QEMU, takes screen dumps over a QMP monitor, shows the top screen on the main display and the bottom screen on the lower display, and maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -79,7 +79,7 @@ The patches fix this:
 - `scripts/setup.sh` - clones ios3ds + QEMU, applies the patches, builds.
 - `scripts/make-sd.sh` - builds the FAT32 `aurora-sd.img` image.
 - `screenshots/` - proof images from the QEMU runs (resized to half size).
-- `android/` - minimal Android app for the AYN Thor.
+- `android/` - Android app for the AYN Thor.
 - `cocoon/ymiros-auroraos.json` - Cocoon custom platform that lists YmirOS as a
   player.
 
@@ -130,11 +130,20 @@ Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
 
 ## AYN Thor app
 
-The `android/` folder holds a minimal Android project. It shows one status
-screen, accepts a firmware request from Cocoon, and runs the bundled QEMU
-binary with the firmware and `aurora-sd.img` from `QemuLauncher`. QEMU runs
-with `-display none` and its text output shows on the status line, so there
-is no picture on the Thor yet. It was not tested on a Thor here.
+The `android/` folder holds an Android project for the AYN Thor. It accepts a
+firmware request from Cocoon and runs the bundled QEMU binary with the
+firmware and `aurora-sd.img` from `QemuLauncher`. QEMU runs with
+`-display none` and a QMP monitor on a local socket. The app takes screen dumps
+over that monitor and shows the top 400x240 screen on the main display and the
+bottom 320x240 screen on the Thor lower display. With no lower display, it
+shows both screens stacked on the main display.
+
+The Thor gamepad maps to the 3DS buttons, D-pad, ZL/ZR, START, SELECT and the
+circle pad. The left stick moves the circle pad, the right stick moves the
+C-stick, and L3 is HOME. Touches on the bottom screen go to the 3DS stylus.
+Touches on the top screen go to the stylus at the same relative point on the
+bottom screen. The app was not tested on a Thor here. See
+[android/README.md](android/README.md) for the full control table and limits.
 
 Copy the SD image to the app's external files folder, for example:
 
