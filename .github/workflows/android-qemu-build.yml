@@ -1,0 +1,43 @@
+name: Android QEMU build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/build-android-qemu.sh'
+      - 'patches/**'
+      - '.github/workflows/android-qemu-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  qemu-arm64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libglib2.0-dev libpixman-1-dev bison flex
+          python3 -m pip install --user --upgrade meson
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.3.13750724'
+
+      - name: Build QEMU for Android arm64-v8a
+        run: bash scripts/build-android-qemu.sh
+
+      - name: Check binary
+        run: |
+          file build/android-qemu/out/qemu-system-arm
+          "$ANDROID_HOME"/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -h build/android-qemu/out/qemu-system-arm | head -20
+          ls -lh build/android-qemu/out/qemu-system-arm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-system-arm-android-arm64
+          path: build/android-qemu/out/qemu-system-arm
