@@ -36,7 +36,9 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "build failed with exit code $rc"
-            tail -n 200 build/android-qemu-build.log
+            tail -n 40 build/android-qemu-build.log
+            msg=$(tail -n 150 build/android-qemu-build.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Build failure::$msg"
             exit $rc
           fi
           tail -n 30 build/android-qemu-build.log
