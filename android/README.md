@@ -19,9 +19,11 @@ It has:
 
 QEMU runs with `-display none` and writes both screens into a shared
 framebuffer file named by the `YMIR_FB_PATH` environment variable
-(`<cache>/fb.bin`). The machine patch publishes a new frame on every 60 Hz
-VBlank. The app asks the native renderer for a frame on each display refresh and
-copies it into the top and bottom Surfaces. This gives up to 60 frames a second
+(`<cache>/fb.bin`). The machine patch publishes a new frame on every 60 Hz 3DS
+VBlank. The app asks the native renderer for a frame on each display refresh,
+so it follows the panel refresh rate: the Thor top screen runs at 120 Hz, and
+the 120 Hz draw loop shows each 60 Hz guest frame twice. The native copy runs
+only when the frame counter changes, so it does up to 60 copies a second
 instead of the old QMP screen dump path at about 11 frames a second. The QMP
 monitor is still used for input events only.
 
@@ -151,9 +153,11 @@ entry.
 
 ## Limits
 
-- Frames are copied on the CPU into the two Android Surfaces. The target is
-  60 frames a second on both screens, but the real rate depends on the guest
-  and on QEMU.
+- Frames are copied on the CPU into the two Android Surfaces. The guest
+  publishes frames at the 3DS 60 Hz VBlank, so the target is up to 60 new
+  frames a second on both screens. The 120 Hz top panel refreshes at its own
+  rate and shows each new frame twice. The real rate depends on the guest and
+  on QEMU.
 - Audio is not connected.
 - The app was not tested on a Thor or an Android emulator here. Check the two
   screens, the Presentation window, the frame rate, and each control on a real

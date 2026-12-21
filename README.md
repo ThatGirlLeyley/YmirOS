@@ -39,7 +39,7 @@ a Thor here. Audio is not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | QEMU has a stylus model (ADC touch panel). The Android app maps Thor touches to it. Not tested on a Thor here. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so` and the native display renderer as `libymir_display.so`. QEMU publishes both screens to a shared framebuffer on every VBlank; the app copies them to the top screen and to the lower screen through a Presentation at up to 60 fps. The app also maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so` and the native display renderer as `libymir_display.so`. QEMU publishes both screens to a shared framebuffer on every 60 Hz 3DS VBlank; the app copies them to the top screen and to the lower screen through a Presentation. The draw loop follows the panel refresh rate (the Thor top screen is 120 Hz), so the 120 Hz top panel shows each 60 Hz guest frame twice. The app also maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -143,8 +143,10 @@ framebuffer file in the app cache. Every VBlank, QEMU writes the top 400x240
 screen and the bottom 320x240 screen into that file. The app's native display
 library (`libymir_display.so`) maps the file and copies frames into the top
 screen on the main display and into the bottom screen on the Thor lower
-display through a Presentation, at up to 60 frames a second. With no lower
-display, the app shows both screens stacked on the main display.
+display through a Presentation. The draw loop follows the panel refresh rate:
+the Thor top screen runs at 120 Hz, and the native copy runs once per new
+60 Hz guest frame. With no lower display, the app shows both screens stacked
+on the main display.
 
 The Thor gamepad maps to the 3DS buttons, D-pad, ZL/ZR, START, SELECT and the
 circle pad. The left stick moves the circle pad, the right stick moves the
