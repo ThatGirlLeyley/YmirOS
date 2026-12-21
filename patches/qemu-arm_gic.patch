@@ -1,0 +1,17 @@
+--- a/hw/intc/arm_gic.c	2026-12-21 06:05:56.116782229 +0000
++++ b/hw/intc/arm_gic.c	2026-12-21 06:05:56.121545550 +0000
+@@ -359,10 +359,10 @@
+ {
+     if (level) {
+         GIC_DIST_SET_LEVEL(irq, cm);
+-        if (GIC_DIST_TEST_EDGE_TRIGGER(irq) || GIC_DIST_TEST_ENABLED(irq, cm)) {
+-            DPRINTF("Set %d pending mask %x\n", irq, target);
+-            GIC_DIST_SET_PENDING(irq, target);
+-        }
++        /* A raised input line sets the pending state even when the IRQ is
++           disabled or has no CPU target; guests poll GICD_ISPENDR for it. */
++        DPRINTF("Set %d pending mask %x\n", irq, target);
++        GIC_DIST_SET_PENDING(irq, target ? target : cm);
+     } else {
+         GIC_DIST_CLEAR_LEVEL(irq, cm);
+     }

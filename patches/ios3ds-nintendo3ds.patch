@@ -1,0 +1,27 @@
+diff --git a/emu/qemu/hw/arm/nintendo3ds.c b/emu/qemu/hw/arm/nintendo3ds.c
+index ec6162a..762e25f 100644
+--- a/emu/qemu/hw/arm/nintendo3ds.c
++++ b/emu/qemu/hw/arm/nintendo3ds.c
+@@ -264,6 +264,12 @@ static void tmio_load_read_block(CtrTmioState *s)
+     s->pos = 0;
+     s->rx_ready = true;
+     s->stat1 |= STAT1_RXRDY;
++    /* Local test patch: on hardware DATAEND ends the data phase once the last
++     * block is in the FIFO, even if the guest never reads it (Aurora's CMD6
++     * SWITCH_FUNC leaves the 64-byte reply unread and waits for DATAEND). */
++    if (s->blocks_left == 1) {
++        s->stat0 |= STAT0_DATAEND;
++    }
+ }
+ 
+ static void tmio_do_command(CtrTmioState *s, uint16_t cmdreg)
+@@ -2287,6 +2293,9 @@ static void ctr_vblank(void *opaque)
+             p->irq_stat |= PDC_IRQ_V;
+             p->cur_fb = p->regs[PDC_SELECT] & 1;
+             pdc_update_irq(s, n);
++            /* The PDC latches V in irq_stat; the line to the GIC is a pulse
++               per frame, so its pending bit can be cleared and seen again. */
++            qemu_set_irq(s->pdc_irq[n], 0);
+         }
+     }
+     timer_mod(s->vblank, s->vblank_stamp + NANOSECONDS_PER_SECOND / 60);

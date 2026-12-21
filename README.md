@@ -1,0 +1,117 @@
+# YmirOS
+
+YmirOS is an emulator project. It runs **AuroraOS** on a PC with QEMU, so you can
+test AuroraOS without a Nintendo 3DS.
+
+YmirOS is based on:
+
+- the `nintendo3ds` machine from [ios3ds](https://github.com/devilAPI/ios3ds)
+- QEMU 10.2.4 (`qemu-system-arm`)
+- AuroraOS Beta 9 v0.1.8-Pulsar release files
+
+This repository holds the local YmirOS patches, a run script, SD image helper,
+and proof screenshots. It does not copy the ios3ds or QEMU sources; the setup
+script clones them and applies the patches.
+
+## Current status
+
+| Area | Status |
+|------|--------|
+| Boot menu (Start / Power / Settings) | Works. Press A on Start. |
+| First-boot wizard (language, network, details, account, personal) | Works. Use D-pad, A, START. |
+| Home Menu | Works. Shows app tiles from `SD:/Aurora/Apps`. |
+| Launching an app (tested with `Games/Tetris.BIN`) | Works. |
+| Game input (D-pad left/right, A rotate, Up drop) | Works. |
+| Touchscreen | Not modeled in QEMU. Use the keyboard for keys. |
+| Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
+
+Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
+`y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
+`right` / `up` / `down` = D-pad.
+
+## How the emulator runs AuroraOS
+
+AuroraOS starts from `Aurora.firm`, which shows its own boot menu. Selecting
+Start loads `AURORAOS.BIN` and `assets.pak` from the FAT32 SD image.
+
+The screen stayed on "Almost ready..." without the local patches. The cause:
+
+- AuroraOS draws into FCRAM back buffers and posts a GPU present to its ARM11
+  GPU service through the shared block at `0x233C0000`.
+- Before drawing, it probes vertical blank sync through the GIC pending bit
+  (`GICD_ISPENDR`) for IRQ 42/43, without enabling or targeting those IRQs.
+- QEMU's ARM11 MPCore GIC model did not set the pending bit for a disabled or
+  untargeted interrupt. The probe timed out, and the ARM9 spin limit expired
+  before the ARM11 probe finished. The later present command was acknowledged
+  but never executed, so VRAM stayed on the loader frame.
+
+The patches fix this:
+
+- `patches/ios3ds-nintendo3ds.patch`:
+  - `tmio_load_read_block`: sets `STAT0_DATAEND` when the last block enters the
+    FIFO, so AuroraOS's CMD6 reply does not hang the SD driver.
+  - `ctr_vblank`: pulses the PDC interrupt line to the GIC once per frame, so
+    the pending bit can be cleared and seen again.
+- `patches/qemu-arm_gic.patch`:
+  - `gic_set_irq_11mpcore`: a raised input line sets the pending bit even when
+    the IRQ is disabled or has no CPU target.
+
+## Files
+
+- `patches/ios3ds-nintendo3ds.patch` - changes to the ios3ds machine model.
+- `patches/qemu-arm_gic.patch` - change to QEMU's ARM11 MPCore GIC model.
+- `aurora_run.py` - starts QEMU headless, sends keys, takes PNG screenshots.
+- `scripts/setup.sh` - clones ios3ds + QEMU, applies the patches, builds.
+- `scripts/make-sd.sh` - builds the FAT32 `aurora-sd.img` image.
+- `screenshots/` - proof images from the QEMU runs.
+
+## Build
+
+Needs a Linux host with git, gcc, ninja, meson, python3, pkg-config, and the
+usual QEMU build packages (glib2, pixman, zlib, libslirp dependencies). The
+ios3ds build script lets QEMU fetch or use a local slirp.
+
+```sh
+./scripts/setup.sh
+```
+
+This creates `ios3ds/`, builds `ios3ds/build/qemu/b/qemu-system-arm`, applies
+the YmirOS patches, and rebuilds. If you built QEMU with a local sysroot, set
+`YMIR_SYSROOT_LIB` to its library folder when you run the script.
+
+## Firmware and SD image
+
+Download the AuroraOS Beta 9 v0.1.8 release files. Put `Aurora.firm` in
+`aurora/` and put `AURORAOS.BIN` and `assets.pak` in a firmware folder. Then:
+
+```sh
+sudo apt install dosfstools mtools   # Debian/Ubuntu
+./scripts/make-sd.sh /path/to/firmware ./aurora-sd.img
+```
+
+Small FAT32 images can also be handled with `mcopy` without root. To add the
+sample game, pass `Games/Tetris.BIN` from the AuroraOS source tree:
+
+```sh
+./scripts/make-sd.sh /path/to/firmware ./aurora-sd.img /path/to/AuroraOS/Games/Tetris.BIN
+```
+
+## Run
+
+```sh
+# boot to the boot menu and press A (Start) at 10 s, take a screenshot at 19 s
+python3 aurora_run.py --out out --time 21 --keys "10:a" --shots "12,19"
+
+# boot, launch Tetris at 17 s, move left and drop, then take screenshots
+python3 aurora_run.py --out out --time 30 \
+  --keys "10:a,17:a,23:left,26:up" --shots "16,25,28"
+```
+
+Useful options: `--qemu`, `--firm`, `--sd`, `--time`, `--keys`, `--shots`,
+`--hmp`, `--trace`. Screenshots are saved as `out/screen_<time>s.png`.
+
+## License
+
+The project follows the ios3ds license: GNU GPL v3 (see `LICENSE`). The QEMU
+changes in `patches/qemu-arm_gic.patch` are for QEMU, which is GPL-2.0-or-later.
+AuroraOS and ios3ds remain the work of their authors.
