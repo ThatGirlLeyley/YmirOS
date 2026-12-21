@@ -63,7 +63,7 @@ The patches fix this:
 - `aurora_run.py` - starts QEMU headless, sends keys, takes PNG screenshots.
 - `scripts/setup.sh` - clones ios3ds + QEMU, applies the patches, builds.
 - `scripts/make-sd.sh` - builds the FAT32 `aurora-sd.img` image.
-- `screenshots/` - proof images from the QEMU runs.
+- `screenshots/` - proof images from the QEMU runs (resized to half size).
 
 ## Build
 
@@ -72,12 +72,12 @@ usual QEMU build packages (glib2, pixman, zlib, libslirp dependencies). The
 ios3ds build script lets QEMU fetch or use a local slirp.
 
 ```sh
-./scripts/setup.sh
+bash scripts/setup.sh
 ```
 
 This creates `ios3ds/`, builds `ios3ds/build/qemu/b/qemu-system-arm`, applies
 the YmirOS patches, and rebuilds. If you built QEMU with a local sysroot, set
-`YMIR_SYSROOT_LIB` to its library folder when you run the script.
+`YMIR_SYSROOT_LIB` to its library folder when you run `aurora_run.py`.
 
 ## Firmware and SD image
 
@@ -86,14 +86,14 @@ Download the AuroraOS Beta 9 v0.1.8 release files. Put `Aurora.firm` in
 
 ```sh
 sudo apt install dosfstools mtools   # Debian/Ubuntu
-./scripts/make-sd.sh /path/to/firmware ./aurora-sd.img
+bash scripts/make-sd.sh /path/to/firmware ./aurora-sd.img
 ```
 
 Small FAT32 images can also be handled with `mcopy` without root. To add the
 sample game, pass `Games/Tetris.BIN` from the AuroraOS source tree:
 
 ```sh
-./scripts/make-sd.sh /path/to/firmware ./aurora-sd.img /path/to/AuroraOS/Games/Tetris.BIN
+bash scripts/make-sd.sh /path/to/firmware ./aurora-sd.img /path/to/AuroraOS/Games/Tetris.BIN
 ```
 
 ## Run
