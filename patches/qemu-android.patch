@@ -1,16 +1,16 @@
---- a/meson.build
-+++ b/meson.build
+--- a/meson.build	2026-12-21 07:57:54.633733718 +0000
++++ b/meson.build	2026-12-21 07:57:54.671894872 +0000
 @@ -1370,7 +1370,7 @@
  spice_headers = spice.partial_dependency(compile_args: true, includes: true)
  
  rt = not_found
 -if host_os != 'windows'
-+if host_os != 'windows' and host_os != 'android'
++if host_os != 'windows' and cc.get_define('__ANDROID__') == ''
    have_shm_open = cc.has_function('shm_open')
    if not have_shm_open
      rt = cc.find_library('rt', required: true)
---- a/util/oslib-posix.c
-+++ b/util/oslib-posix.c
+--- a/util/oslib-posix.c	2026-12-21 07:57:54.618733718 +0000
++++ b/util/oslib-posix.c	2026-12-21 07:57:54.670641081 +0000
 @@ -984,6 +984,25 @@
  
  int qemu_shm_alloc(size_t size, Error **errp)
