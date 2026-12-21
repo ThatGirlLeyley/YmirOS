@@ -41,12 +41,6 @@
         </FrameLayout>
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/screen_view"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:visibility="gone" />
-
     <LinearLayout
         android:id="@+id/status_panel"
         android:layout_width="match_parent"

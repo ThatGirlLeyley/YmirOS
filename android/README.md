@@ -8,23 +8,33 @@ It has:
   the bundled QEMU binary;
 - `QemuLauncher`, which runs QEMU with the firmware URI from Cocoon and an
   `aurora-sd.img` image;
-- `QemuMonitor`, a small QMP client for the QEMU monitor socket;
+- `QemuMonitor`, a small QMP client for the QEMU monitor socket, used for
+  gamepad keys and stylus events;
+- `ScreenRenderer` and `src/main/jni/ymir_display.c`, the native display path
+  that copies frames from a shared framebuffer file into the two Android
+  Surfaces;
 - `BottomScreenPresentation`, which shows the AuroraOS bottom screen on the
   Thor lower display;
 - a launcher entry so Android and Cocoon see YmirOS as an installed app.
 
-QEMU runs with `-display none` and a QMP monitor on a local socket. The app
-asks QEMU for screen dumps about 11 times a second and shows the top 400x240
-part on the top screen and the bottom 320x240 part on the bottom screen. When
-no second display is attached, the app shows both screens stacked on the main
-display. If the lower screen is missing, the app also shows QEMU text output
-on the status line.
+QEMU runs with `-display none` and writes both screens into a shared
+framebuffer file named by the `YMIR_FB_PATH` environment variable
+(`<cache>/fb.bin`). The machine patch publishes a new frame on every 60 Hz
+VBlank. The app asks the native renderer for a frame on each display refresh and
+copies it into the top and bottom Surfaces. This gives up to 60 frames a second
+instead of the old QMP screen dump path at about 11 frames a second. The QMP
+monitor is still used for input events only.
+
+When no second display is attached, the app shows both screens stacked on the
+main display.
 
 The app was not tested on a Thor here.
 
 ## Build
 
-Needs JDK 17, Android SDK 34, and the Android NDK r27 or newer for QEMU.
+Needs JDK 17, Android SDK 34, and the Android NDK r27.3.13750724 for QEMU and
+for the native display library. Gradle builds the native display library with
+`ndk-build` from `app/src/main/jni/Android.mk`.
 
 1. Build QEMU for Android `arm64-v8a`:
 
@@ -52,7 +62,8 @@ Needs JDK 17, Android SDK 34, and the Android NDK r27 or newer for QEMU.
 
 The app ships QEMU as a native library (`libymir_qemu.so`) so Android extracts
 it to the app's native library folder, where the app can run it. The build
-keeps only `arm64-v8a`.
+keeps only `arm64-v8a`. The APK also holds `libymir_display.so`, the small
+native display library.
 
 ## Run
 
@@ -73,8 +84,27 @@ firmware request. QEMU uses these arguments:
 -qmp unix:<cache>/qmp.sock,server=on,wait=off -serial none
 ```
 
-Press Stop QEMU to end it. The Stop QEMU button is at the top left of the top
-screen while QEMU runs.
+QEMU also gets `YMIR_FB_PATH=<cache>/fb.bin` in its environment. Press Stop
+QEMU to end it. The Stop QEMU button is at the top left of the top screen
+while QEMU runs.
+
+## Shared framebuffer format
+
+The file `<cache>/fb.bin` starts with a 64-byte header of 32-bit words:
+
+| Offset | Value |
+|--------|-------|
+| 0 | magic `0x42464d59` ("YMFB") |
+| 4 | version 1 |
+| 8, 12 | top screen width 400, height 240 |
+| 16, 20 | bottom screen width 320, height 240 |
+| 24 | frame counter, +1 on every new frame |
+| 28..63 | reserved, zero |
+
+After the header comes the top screen (400x240) and then the bottom screen
+(320x240), each as RGBA8888 bytes in memory order R, G, B, A. QEMU bumps the
+frame counter after it writes a frame. The renderer copies a frame only when
+the counter changes, and checks the counter again after the copy.
 
 ## Screens
 
@@ -87,8 +117,7 @@ screen while QEMU runs.
 - Touch on the top screen also goes to the 3DS stylus, at the same relative
   point on the bottom screen.
 - When no second display is attached, both screens show stacked on the main
-  display. A touch in the top half maps like a top screen touch. A touch in
-  the bottom half maps to the bottom panel.
+  display.
 
 ## Controls
 
@@ -122,8 +151,12 @@ entry.
 
 ## Limits
 
-- The frame path uses QMP `screendump` files, so the frame rate is about 11
-  frames a second, not 60.
+- Frames are copied on the CPU into the two Android Surfaces. The target is
+  60 frames a second on both screens, but the real rate depends on the guest
+  and on QEMU.
 - Audio is not connected.
 - The app was not tested on a Thor or an Android emulator here. Check the two
-  screens, the Presentation window, and each control on a real Thor.
+  screens, the Presentation window, the frame rate, and each control on a real
+  Thor.
+- The PC scripts do not set `YMIR_FB_PATH`, so the PC QEMU build still uses
+  `-display none` with `aurora_run.py` screenshots as before.
