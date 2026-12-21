@@ -3,9 +3,10 @@
     <string name="app_name">YmirOS</string>
     <string name="subtitle">AuroraOS emulator for the AYN Thor</string>
     <string name="qemu_missing">QEMU is not bundled in this APK.</string>
-    <string name="qemu_ready">QEMU is in this APK.\nPress Start AuroraOS to run QEMU.</string>
+    <string name="qemu_ready">QEMU is in this APK.\nUse Cocoon with Aurora.firm and an aurora-sd.img to start AuroraOS.</string>
     <string name="starting_qemu">Starting QEMU...</string>
     <string name="start_auroraos">Start AuroraOS</string>
+    <string name="stop_qemu">Stop QEMU</string>
     <string name="no_firmware">No firmware request. Open YmirOS from Cocoon or the app drawer.</string>
     <string name="cocoon_request">Cocoon request:\n%1$s</string>
 </resources>
