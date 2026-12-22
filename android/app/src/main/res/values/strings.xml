@@ -9,5 +9,5 @@
     <string name="stop_qemu">Stop QEMU</string>
     <string name="no_firmware">No firmware request. Open YmirOS from Cocoon or the app drawer.</string>
     <string name="cocoon_request">Cocoon request:\n%1$s</string>
-    <string name="fps_overlay">%1$.1f fps  frame %2$d</string>
+    <string name="fps_overlay">top %1$.1f fps  bottom %2$.1f fps  frame %3$d</string>
 </resources>
