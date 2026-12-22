@@ -87,12 +87,33 @@ say "toolchain"
 note "NDK: $NDK"
 note "meson $(meson --version), ninja $(ninja --version), $JOBS jobs"
 
-fetch() { # fetch <url> <file>
-    local url="$1" file="$DL/$2"
-    [[ -s "$file" ]] && { note "have $2"; return 0; }
+fetch() { # fetch <url> <file> [fallback url]
+    local url="$1" file="$DL/$2" alt="${3:-}"
+    if [[ -s "$file" ]]; then
+        if tar -tf "$file" >/dev/null 2>&1; then
+            note "have $2"
+            return 0
+        fi
+        note "removing bad $2"
+        rm -f "$file"
+    fi
     note "downloading $2"
-    curl -fL --retry 5 --retry-delay 3 --connect-timeout 30 -o "$file.part" "$url"
-    mv "$file.part" "$file"
+    for attempt in 1 2 3; do
+        if curl -fL --retry 5 --retry-delay 3 --connect-timeout 30 \
+            -o "$file.part" "$url" && tar -tf "$file.part" >/dev/null 2>&1; then
+            mv "$file.part" "$file"
+            return 0
+        fi
+        rm -f "$file.part"
+        if [[ -n "$alt" && "$attempt" == "1" ]]; then
+            note "trying fallback url for $2"
+            url="$alt"
+        fi
+        note "download failed for $2 (try $attempt)"
+        sleep 5
+    done
+    echo "could not download a valid $2" >&2
+    return 1
 }
 
 unpack() { # unpack <tarball> <dir name>
@@ -224,7 +245,8 @@ apply_if_needed() { # apply_if_needed <dir> <patch>
 }
 
 fetch_sources() {
-    fetch "https://zlib.net/fossils/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz"
+    fetch "https://zlib.net/fossils/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" \
+        "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz"
     fetch "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$PCRE2_VERSION/pcre2-$PCRE2_VERSION.tar.bz2" "pcre2-$PCRE2_VERSION.tar.bz2"
     fetch "https://download.gnome.org/sources/glib/2.80/glib-$GLIB_VERSION.tar.xz" "glib-$GLIB_VERSION.tar.xz"
     fetch "https://www.cairographics.org/releases/pixman-$PIXMAN_VERSION.tar.gz" "pixman-$PIXMAN_VERSION.tar.gz"
