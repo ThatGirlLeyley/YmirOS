@@ -22,6 +22,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -66,6 +67,12 @@ public final class MainActivity extends Activity {
     private FrameLayout bottomFrame;
     private AspectSurfaceView topSurface;
     private AspectSurfaceView bottomSurface;
+    private TextView fpsOverlay;
+
+    private boolean overlayVisible;
+    private boolean overlayHasSample;
+    private long overlayLastNanos;
+    private long overlayLastPosted;
 
     private final StringBuilder output = new StringBuilder();
 
@@ -100,6 +107,7 @@ public final class MainActivity extends Activity {
         bottomFrame = findViewById(R.id.bottom_frame);
         topSurface = findViewById(R.id.top_surface);
         bottomSurface = findViewById(R.id.bottom_surface);
+        fpsOverlay = findViewById(R.id.fps_overlay);
         topSurface.setAspect(QemuLauncher.DISPLAY_WIDTH, QemuLauncher.TOP_HEIGHT);
         bottomSurface.setAspect(QemuLauncher.BOTTOM_WIDTH, QemuLauncher.BOTTOM_HEIGHT);
 
@@ -238,6 +246,8 @@ public final class MainActivity extends Activity {
         releaseAllInputs();
         dismissPresentation();
         stopButton.setVisibility(View.GONE);
+        overlayVisible = false;
+        fpsOverlay.setVisibility(View.GONE);
         screenContainer.setVisibility(View.GONE);
         statusPanel.setVisibility(View.VISIBLE);
         startButton.setText(R.string.start_auroraos);
@@ -307,11 +317,49 @@ public final class MainActivity extends Activity {
                 stopButton.setVisibility(View.VISIBLE);
                 updatePresentation();
             }
+            if (overlayVisible) {
+                updateOverlay(frameTimeNanos);
+            }
             if (frameLoop) {
                 choreographer.postFrameCallback(this);
             }
         }
     };
+
+    private void toggleOverlay() {
+        overlayVisible = !overlayVisible;
+        overlayHasSample = false;
+        if (overlayVisible) {
+            fpsOverlay.setText("");
+            fpsOverlay.setVisibility(View.VISIBLE);
+        } else {
+            fpsOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    /** Shows frames posted to the top screen per second and the QEMU frame counter. */
+    private void updateOverlay(long frameTimeNanos) {
+        long posted = topRenderer.posted();
+        long seq = topRenderer.sequence();
+        if (!overlayHasSample || posted < overlayLastPosted
+                || frameTimeNanos < overlayLastNanos) {
+            overlayHasSample = true;
+            overlayLastNanos = frameTimeNanos;
+            overlayLastPosted = posted;
+            fpsOverlay.setText(String.format(Locale.US,
+                    getString(R.string.fps_overlay), 0f, seq));
+            return;
+        }
+        long elapsed = frameTimeNanos - overlayLastNanos;
+        if (elapsed < 1000000000L) {
+            return;
+        }
+        float fps = (posted - overlayLastPosted) * 1000000000f / elapsed;
+        overlayLastNanos = frameTimeNanos;
+        overlayLastPosted = posted;
+        fpsOverlay.setText(String.format(Locale.US,
+                getString(R.string.fps_overlay), fps, seq));
+    }
 
     private int activityDisplayId() {
         Display display = getWindowManager().getDefaultDisplay();
@@ -392,6 +440,12 @@ public final class MainActivity extends Activity {
         }
         int keyCode = event.getKeyCode();
         boolean down = action == KeyEvent.ACTION_DOWN;
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_THUMBR || keyCode == KeyEvent.KEYCODE_F) {
+            if (down && event.getRepeatCount() == 0) {
+                toggleOverlay();
+            }
+            return true;
+        }
         if (down && event.getRepeatCount() > 0) {
             if (isMappedKey(keyCode)) {
                 return true;
