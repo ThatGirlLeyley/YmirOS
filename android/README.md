@@ -134,12 +134,28 @@ the counter changes, and checks the counter again after the copy.
 | Left stick | Circle pad |
 | Right stick | C-stick (New 3DS mode only) |
 | L3 (left stick press) | HOME |
+| R3 (right stick press) or F key | Toggle the FPS overlay |
 | Touch screens | Stylus |
 
 A keyboard also works for testing: A, S, X, Y, Q, W, Z, N, Enter, Delete, and
-the arrow keys map to the same 3DS controls. R3, the volume keys, and the
-Android Back button are not mapped to 3DS controls. Back leaves the app and
-stops QEMU.
+the arrow keys map to the same 3DS controls. R3 (or the F key) toggles a
+small overlay in the top right corner. It shows frames posted to the top
+screen per second and the QEMU frame counter, for example
+`59.8 fps  frame 1234`. The counter is word 24 of the shared framebuffer
+header. The volume keys and the Android Back button are not mapped to 3DS
+controls. Back leaves the app and stops QEMU.
+
+## Overlay
+
+Press R3 (or F) while QEMU runs. A small black label appears in the top right
+corner of the app window. It shows two numbers:
+
+- frames per second: frames copied and posted to the top screen in the last
+  second;
+- frame: the frame counter from the QEMU shared framebuffer header.
+
+The label updates once a second and stays hidden while it is off. It hides
+again when QEMU stops.
 
 ## Cocoon
 
