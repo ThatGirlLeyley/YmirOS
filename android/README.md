@@ -4,8 +4,8 @@ This folder holds the Android app for the AYN Thor.
 
 It has:
 - one activity, `org.ymiros.thor.MainActivity`, that shows the AuroraOS top
-  screen on the main display, accepts a firmware request from Cocoon, and runs
-  the bundled QEMU binary;
+  screen on the main display, accepts a firmware request from Cocoon, imports
+  the SD image, and runs the bundled QEMU binary;
 - `QemuLauncher`, which runs QEMU with the firmware URI from Cocoon and an
   `aurora-sd.img` image;
 - `QemuMonitor`, a small QMP client for the QEMU monitor socket, used for
@@ -69,14 +69,24 @@ native display library.
 
 ## Run
 
-Copy `aurora-sd.img` (see `scripts/make-sd.sh`) to the app's external files
-folder on the Thor. With `adb`:
+The app needs `aurora-sd.img` (see `scripts/make-sd.sh`). To add it without
+`adb`:
+
+1. Copy `aurora-sd.img` to the Thor, for example to the Downloads folder.
+2. Open YmirOS on the Thor and tap Import SD image.
+3. Pick `aurora-sd.img` in the Android file picker. The app copies the file
+   into its own files folder as `aurora-sd.img`.
+
+When the image is missing, the app shows these steps and the folder it uses.
+The import replaces an old image. Stop QEMU before you import.
+
+You can also push the file with `adb`:
 
 ```sh
 adb push aurora-sd.img /sdcard/Android/data/org.ymiros.thor/files/aurora-sd.img
 ```
 
-If the image is missing, the app shows the path it expects. Start AuroraOS
+Start AuroraOS
 from Cocoon with `Aurora.firm`, or press Start AuroraOS after Cocoon sent a
 firmware request. QEMU uses these arguments:
 
