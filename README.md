@@ -39,7 +39,7 @@ a Thor here. Audio is not done.
 | Game input (D-pad left/right, A rotate, Up drop) | Works. |
 | Touchscreen | QEMU has a stylus model (ADC touch panel). The Android app maps Thor touches to it. Not tested on a Thor here. |
 | Bottom screen in an app that draws only the top | Keeps the last launcher card ("Launch app / Loading..."), same as the documented AuroraOS behavior. |
-| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so` and the native display renderer as `libymir_display.so`. QEMU publishes both screens to a shared framebuffer on every 60 Hz 3DS VBlank; the app copies them to the top screen and to the lower screen through a Presentation. The draw loop follows the panel refresh rate (the Thor top screen is 120 Hz), so the 120 Hz top panel shows each 60 Hz guest frame twice. The app also maps the Thor gamepad and touchscreens. Not tested on a Thor here. |
+| AYN Thor Android app | Debug APK builds for arm64-v8a with QEMU as `libymir_qemu.so` and the native display renderer as `libymir_display.so`. QEMU publishes both screens to a shared framebuffer on every 60 Hz 3DS VBlank; the app copies them to the top screen and to the lower screen through a Presentation. The draw loop follows the panel refresh rate (the Thor top screen is 120 Hz), so the 120 Hz top panel shows each 60 Hz guest frame twice. The app also maps the Thor gamepad and touchscreens, and imports `aurora-sd.img` with the Android file picker. Not tested on a Thor here. |
 
 Key map used by the QEMU monitor `sendkey`: `a` = A, `s` = B, `x` = X,
 `y` = Y, `q` = L, `w` = R, `ret` = START, `backspace` = SELECT, `left` /
@@ -158,7 +158,10 @@ bottom screen. The app was not tested on a Thor here. See
 [android/README.md](android/README.md) for the full control table, the shared
 framebuffer format, and limits.
 
-Copy the SD image to the app's external files folder, for example:
+To add the SD image without `adb`, copy `aurora-sd.img` to the Thor, open
+YmirOS, tap Import SD image, and pick the file in the Android file picker.
+The app copies it into its files folder. When the image is missing, the app
+shows these steps and the folder it uses. You can also push the file:
 
 ```sh
 adb push aurora-sd.img /sdcard/Android/data/org.ymiros.thor/files/aurora-sd.img
