@@ -72,7 +72,8 @@ public final class MainActivity extends Activity {
     private boolean overlayVisible;
     private boolean overlayHasSample;
     private long overlayLastNanos;
-    private long overlayLastPosted;
+    private long overlayLastTopPosted;
+    private long overlayLastBottomPosted;
 
     private final StringBuilder output = new StringBuilder();
 
@@ -337,28 +338,33 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Shows frames posted to the top screen per second and the QEMU frame counter. */
+    /** Shows frames posted to each screen per second and the QEMU frame counter. */
     private void updateOverlay(long frameTimeNanos) {
-        long posted = topRenderer.posted();
+        long topPosted = topRenderer.posted();
+        long bottomPosted = bottomRenderer.posted();
         long seq = topRenderer.sequence();
-        if (!overlayHasSample || posted < overlayLastPosted
+        if (!overlayHasSample || topPosted < overlayLastTopPosted
+                || bottomPosted < overlayLastBottomPosted
                 || frameTimeNanos < overlayLastNanos) {
             overlayHasSample = true;
             overlayLastNanos = frameTimeNanos;
-            overlayLastPosted = posted;
+            overlayLastTopPosted = topPosted;
+            overlayLastBottomPosted = bottomPosted;
             fpsOverlay.setText(String.format(Locale.US,
-                    getString(R.string.fps_overlay), 0f, seq));
+                    getString(R.string.fps_overlay), 0f, 0f, seq));
             return;
         }
         long elapsed = frameTimeNanos - overlayLastNanos;
         if (elapsed < 1000000000L) {
             return;
         }
-        float fps = (posted - overlayLastPosted) * 1000000000f / elapsed;
+        float topFps = (topPosted - overlayLastTopPosted) * 1000000000f / elapsed;
+        float bottomFps = (bottomPosted - overlayLastBottomPosted) * 1000000000f / elapsed;
         overlayLastNanos = frameTimeNanos;
-        overlayLastPosted = posted;
+        overlayLastTopPosted = topPosted;
+        overlayLastBottomPosted = bottomPosted;
         fpsOverlay.setText(String.format(Locale.US,
-                getString(R.string.fps_overlay), fps, seq));
+                getString(R.string.fps_overlay), topFps, bottomFps, seq));
     }
 
     private int activityDisplayId() {
