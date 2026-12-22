@@ -33,6 +33,7 @@ typedef struct {
     ANativeWindow *window;
     int which;
     uint32_t last_seq;
+    uint64_t posted;
 } YmirScreen;
 
 static YmirScreen *screen_from_handle(jlong handle) {
@@ -177,7 +178,30 @@ Java_org_ymiros_thor_ScreenRenderer_nativeDraw(JNIEnv *env, jclass cls, jlong ha
     }
     ANativeWindow_unlockAndPost(window);
     s->last_seq = seq;
+    s->posted++;
     return JNI_TRUE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_ymiros_thor_ScreenRenderer_nativeSeq(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    YmirScreen *s = screen_from_handle(handle);
+    if (s == NULL || s->map == NULL || !header_ok(s)) {
+        return 0;
+    }
+    return (jlong)load_seq(s);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_ymiros_thor_ScreenRenderer_nativePosted(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    YmirScreen *s = screen_from_handle(handle);
+    if (s == NULL) {
+        return 0;
+    }
+    return (jlong)s->posted;
 }
 
 JNIEXPORT void JNICALL

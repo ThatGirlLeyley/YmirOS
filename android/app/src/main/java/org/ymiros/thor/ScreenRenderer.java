@@ -16,6 +16,10 @@ final class ScreenRenderer {
 
     private static native boolean nativeDraw(long handle);
 
+    private static native long nativeSeq(long handle);
+
+    private static native long nativePosted(long handle);
+
     private static native void nativeRelease(long handle);
 
     private final String path;
@@ -56,6 +60,18 @@ final class ScreenRenderer {
     boolean draw() {
         ensureOpen();
         return handle != 0 && nativeDraw(handle);
+    }
+
+    /** Frame counter from the QEMU shared framebuffer header. */
+    long sequence() {
+        ensureOpen();
+        return handle != 0 ? nativeSeq(handle) : 0;
+    }
+
+    /** Number of frames copied and posted to the Surface since start. */
+    long posted() {
+        ensureOpen();
+        return handle != 0 ? nativePosted(handle) : 0;
     }
 
     /** Drops the current mapping so the next draw opens the new file. */
