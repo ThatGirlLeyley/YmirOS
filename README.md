@@ -147,7 +147,8 @@ display through a Presentation. The draw loop follows the panel refresh rate:
 the Thor top screen runs at 120 Hz, and the native copy runs once per new
 60 Hz guest frame. With no lower display, the app shows both screens stacked
 on the main display. R3 (or the F key) toggles a small overlay that shows the
-frames posted to the top screen per second and the QEMU frame counter.
+frames posted to the top screen and to the bottom screen per second, plus
+the QEMU frame counter.
 
 The Thor gamepad maps to the 3DS buttons, D-pad, ZL/ZR, START, SELECT and the
 circle pad. The left stick moves the circle pad, the right stick moves the
