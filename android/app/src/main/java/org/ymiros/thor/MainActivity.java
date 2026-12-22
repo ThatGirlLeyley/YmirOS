@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
@@ -36,6 +37,7 @@ import java.util.Set;
  */
 public final class MainActivity extends Activity {
     private static final int MAX_OUTPUT_CHARS = 4000;
+    private static final int REQUEST_PICK_SD = 1001;
     private static final float STICK_THRESHOLD = 0.4f;
     private static final float HAT_THRESHOLD = 0.5f;
     private static final float TRIGGER_THRESHOLD = 0.5f;
@@ -62,13 +64,16 @@ public final class MainActivity extends Activity {
     private TextView launchSource;
     private Button startButton;
     private Button stopButton;
-    private LinearLayout statusPanel;
+    private Button importSdButton;
+    private TextView sdStatus;
+    private View statusPanel;
     private LinearLayout screenContainer;
     private FrameLayout bottomFrame;
     private AspectSurfaceView topSurface;
     private AspectSurfaceView bottomSurface;
     private TextView fpsOverlay;
 
+    private boolean importingSd;
     private boolean overlayVisible;
     private boolean overlayHasSample;
     private long overlayLastNanos;
@@ -103,6 +108,8 @@ public final class MainActivity extends Activity {
         launchSource = findViewById(R.id.launch_source);
         startButton = findViewById(R.id.start_button);
         stopButton = findViewById(R.id.stop_button);
+        importSdButton = findViewById(R.id.import_sd_button);
+        sdStatus = findViewById(R.id.sd_status);
         statusPanel = findViewById(R.id.status_panel);
         screenContainer = findViewById(R.id.screen_container);
         bottomFrame = findViewById(R.id.bottom_frame);
@@ -128,6 +135,8 @@ public final class MainActivity extends Activity {
         startButton.setEnabled(bundled);
         startButton.setOnClickListener(view -> startQemu());
         stopButton.setOnClickListener(view -> QemuLauncher.stop());
+        importSdButton.setOnClickListener(view -> pickSdImage());
+        refreshSdStatus();
 
         displayManager = getSystemService(DisplayManager.class);
         if (displayManager != null) {
@@ -152,6 +161,24 @@ public final class MainActivity extends Activity {
         releaseAllInputs();
         dismissPresentation();
         super.onStop();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!importingSd) {
+            refreshSdStatus();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_SD || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        importSdImage(data.getData());
     }
 
     @Override
@@ -253,9 +280,69 @@ public final class MainActivity extends Activity {
         statusPanel.setVisibility(View.VISIBLE);
         startButton.setText(R.string.start_auroraos);
         startButton.setEnabled(QemuLauncher.isBundled(this));
+        refreshSdStatus();
         if (result != null) {
             appendOutput("\n" + result);
         }
+    }
+
+    // --- SD image import ----------------------------------------------------
+
+    private void refreshSdStatus() {
+        File file = QemuLauncher.sdImageFile(this);
+        if (file != null) {
+            long mb = Math.max(1, (file.length() + 1048575L) / 1048576L);
+            sdStatus.setText(getString(R.string.sd_ready, mb, file.getAbsolutePath()));
+        } else {
+            sdStatus.setText(getString(R.string.sd_missing, QemuLauncher.sdImagePath(this)));
+        }
+    }
+
+    private void pickSdImage() {
+        if (importingSd || QemuLauncher.isRunning()) {
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_PICK_SD);
+        } catch (RuntimeException error) {
+            String message = error.getMessage();
+            sdStatus.setText(getString(R.string.sd_import_failed,
+                    message == null ? error.toString() : message));
+        }
+    }
+
+    private void importSdImage(Uri uri) {
+        if (importingSd || QemuLauncher.isRunning()) {
+            return;
+        }
+        importingSd = true;
+        importSdButton.setEnabled(false);
+        startButton.setEnabled(false);
+        sdStatus.setText(R.string.sd_importing);
+        new Thread(() -> {
+            String failure = null;
+            try {
+                QemuLauncher.importSdImage(MainActivity.this, uri);
+            } catch (Exception error) {
+                failure = error.getMessage();
+                if (failure == null) {
+                    failure = error.toString();
+                }
+            }
+            final String message = failure;
+            runOnUiThread(() -> {
+                importingSd = false;
+                importSdButton.setEnabled(true);
+                refreshSdStatus();
+                if (message != null) {
+                    sdStatus.setText(getString(R.string.sd_import_failed, message));
+                }
+                startButton.setEnabled(QemuLauncher.isBundled(this) && !running);
+            });
+        }, "sd-import").start();
     }
 
     private void appendOutput(String text) {
