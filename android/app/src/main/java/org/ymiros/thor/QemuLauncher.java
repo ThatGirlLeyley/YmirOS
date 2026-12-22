@@ -87,9 +87,12 @@ final class QemuLauncher {
      * when the file is missing.
      */
     static String sdImagePath(Activity activity) {
+        return new File(sdImageDir(activity), SD_IMAGE_NAME).getAbsolutePath();
+    }
+
+    private static File sdImageDir(Activity activity) {
         File external = activity.getExternalFilesDir(null);
-        File dir = external != null ? external : activity.getFilesDir();
-        return new File(dir, SD_IMAGE_NAME).getAbsolutePath();
+        return external != null ? external : activity.getFilesDir();
     }
 
     /** Shared framebuffer file that QEMU writes on every VBlank. */
@@ -97,7 +100,7 @@ final class QemuLauncher {
         return new File(activity.getCacheDir(), FRAMEBUFFER_NAME).getAbsolutePath();
     }
 
-    private static File sdImageFile(Activity activity) {
+    static File sdImageFile(Activity activity) {
         File external = activity.getExternalFilesDir(null);
         if (external != null) {
             File file = new File(external, SD_IMAGE_NAME);
@@ -127,8 +130,8 @@ final class QemuLauncher {
         }
         File sdImage = sdImageFile(activity);
         if (sdImage == null) {
-            return "SD image not found.\nCopy aurora-sd.img to:\n"
-                    + sdImagePath(activity);
+            return "SD image not found.\nTap Import SD image in the app, or copy"
+                    + " aurora-sd.img to:\n" + sdImagePath(activity);
         }
         File socketFile = new File(activity.getCacheDir(), QMP_SOCKET_NAME);
         File framebufferFile = new File(activity.getCacheDir(), FRAMEBUFFER_NAME);
@@ -340,6 +343,53 @@ final class QemuLauncher {
             arguments.put("events", events);
             qmp.send("input-send-event", arguments);
         } catch (JSONException ignored) {
+        }
+    }
+
+    // --- SD image import ----------------------------------------------------
+
+    /** Copies the picked file over the app's aurora-sd.img. Run off the main thread. */
+    static void importSdImage(Activity activity, Uri uri) throws IOException {
+        File dir = sdImageDir(activity);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("cannot create folder " + dir.getAbsolutePath());
+        }
+        File target = new File(dir, SD_IMAGE_NAME);
+        File temp = new File(dir, SD_IMAGE_NAME + ".part");
+        InputStream in = null;
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            File source = new File(uri.getPath());
+            if (source.isFile()) {
+                in = new FileInputStream(source);
+            }
+        }
+        if (in == null) {
+            ContentResolver resolver = activity.getContentResolver();
+            in = resolver.openInputStream(uri);
+        }
+        if (in == null) {
+            throw new IOException("cannot open " + uri);
+        }
+        final InputStream input = in;
+        try (InputStream source = input; OutputStream out = new FileOutputStream(temp)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = source.read(buffer)) > 0) {
+                out.write(buffer, 0, count);
+            }
+        } catch (IOException error) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw error;
+        }
+        if (!temp.renameTo(target)) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            if (!temp.renameTo(target)) {
+                //noinspection ResultOfMethodCallIgnored
+                temp.delete();
+                throw new IOException("cannot replace " + target.getAbsolutePath());
+            }
         }
     }
 

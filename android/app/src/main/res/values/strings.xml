@@ -10,4 +10,9 @@
     <string name="no_firmware">No firmware request. Open YmirOS from Cocoon or the app drawer.</string>
     <string name="cocoon_request">Cocoon request:\n%1$s</string>
     <string name="fps_overlay">top %1$.1f fps  bottom %2$.1f fps  frame %3$d</string>
+    <string name="import_sd_image">Import SD image</string>
+    <string name="sd_importing">Importing SD image...</string>
+    <string name="sd_ready">SD image ready (%1$d MB):\n%2$s</string>
+    <string name="sd_import_failed">Could not import the file: %1$s</string>
+    <string name="sd_missing">SD image missing.\n\nHow to add aurora-sd.img:\n1. Make the image on a PC with scripts/make-sd.sh.\n2. Copy aurora-sd.img to the Thor.\n3. Tap Import SD image and pick the file.\n4. Press Start AuroraOS.\n\nYou can also copy the file to:\n%1$s</string>
 </resources>
